@@ -9,6 +9,14 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
+# 大模型密钥，绝不提交
+.env
+*.env
+tools/.env
+
+# edge-tts 音色试听对比（临时文件，音色选定后不进仓库）
+/assets/audio/tts-demo/
+
 # Local transfer state, build logs and delivered archives.
 /output/ecs-deploy/known_hosts
 /output/ecs-deploy/*.tar
