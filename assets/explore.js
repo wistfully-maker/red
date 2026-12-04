@@ -4,8 +4,9 @@ import {brandStage} from './brand-stage.js?v=museum-final-20261127';
 import './map-welcome.js?v=terrain-entry-20261127';
 import { TerrainView } from './terrain-view.js?v=caption-flight-guard-20261129';
 import { chapters, places } from './places.js?v=scene-fixes-20261128';
-import { HistoryView, historyScenes, detailViews } from './history-view.js?v=jiangtai-grove-prune-20261129';
-import { tableaux } from './scene-studies.js?v=luding-studio-1';
+import { HistoryView, historyScenes, detailViews } from './history-view.js?v=bubble3-20261204';
+import { tableaux } from './scene-studies.js?v=bubble3-20261204';
+import { AdvDialogue } from './adv/adv-dialogue.js?v=bubble3-20261204';
 
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +47,7 @@ let stateVersion = 0;
 let passageStation = null;
 let display = 'cover';
 let modelView;
+let advDialogue;
 let modelRequest = 0;
 let terrainStartup;
 
@@ -364,7 +366,7 @@ function setDisplay(next) {
       arrivalStation=null;
       plate.hidden = true;
       $('modelStage').classList.remove('loading-model');
-      const labels={bridgehead:'桥头望全桥',deck:'桥上听水',pavilion:'回望桥亭',tableau:'史事现场',resident:'人物近景',guide:'行记员近景',boat:'船工与渡船',reach:'两岸尺度'};
+      const labels={bridgehead:'桥头望全桥',deck:'桥上听水',pavilion:'回望桥亭',tableau:'史事现场',resident:'人物近景',guide:'行记员近景',boat:'船工与渡船',reach:'两岸尺度',ferry:'界首渡口浮桥'};
       $('fieldShot').replaceChildren(new Option('场景机位','site'),...Object.keys(modelView.fieldShots).map(key=>new Option(labels[key],key)));
       $('fieldShot').hidden=false;
       $('fieldScale').hidden=false;
@@ -401,6 +403,8 @@ function setDisplay(next) {
 
 function updatePage(event) {
   const previousStation = active?.id;
+  // 剧情对话只在「行记员近景」里有效，切站或换视图时先收起来
+  if(advDialogue && !advDialogue.layer.hidden)advDialogue.close(true);
   const previousDisplay=display;
   const hash = location.hash.slice(1)||'explore';
   if(hash.startsWith('journey/')){
@@ -565,12 +569,21 @@ $('fieldShot').addEventListener('change',()=>{
     const [title,note]=tableaux[active.id];
     $('modelName').textContent=title;
     $('modelCaption').textContent=note;
+  }else if(kind==='ferry'){
+    $('modelName').textContent='界首渡口 · 搭浮桥';
+    $('modelCaption').textContent='1934年11月末的界首渡口：百姓扛门板、船工固定船只、卫生员照看伤员、指挥员催促队伍过江。桂北百姓后来常说“三年不饮湘江水，十年不食湘江鱼”，用最沉痛的方式记住这场惨胜。人物与动作为艺术推演。';
   }else if(kind==='resident'){
     $('modelName').textContent=active.name+' · 场景人物';
     $('modelCaption').textContent='人物为场景演绎。拖动视角，可近看衣着、双手和身边的物件。';
   }else if(kind==='guide'){
     $('modelName').textContent='行记员 · 虚构研学向导';
     $('modelCaption').textContent='从她的软帽、斜背包和红扣手记认出她。在主题展馆中，继续阅读她记录的山河与人物。';
+    // 剧情对话：保留原 3D 近景画面，只在上方叠加对话框；仅泸定与湘江有剧本
+    if(active.id==='luding'||active.id==='xiangjiang'){
+      advDialogue ??= new AdvDialogue($('modelStage'));
+      advDialogue.onClose=()=>{restoreSceneCaption();};
+      advDialogue.open(active.id);
+    }
   }else{
     $('modelName').textContent=kind==='boat'?'船工与渡船':'两岸之间';
     const link=document.createElement('a');

@@ -5,15 +5,17 @@ import { plantedGrove } from './green-groves.js?v=jiangtai-grove-prune-20261129'
 import { ExhibitFilm } from './exhibit-film.js?v=luding-final-20261124-6';
 import { LudingCurrent } from './luding-current.js?v=luding-final-20261124-6';
 import { makeValleyEnvironment } from './bridge-materials.js?v=cinema-20261121';
-import { tableaux } from './scene-studies.js?v=cinema-20261121';
+import { tableaux } from './scene-studies.js?v=bubble3-20261204';
 import { refineLandscapeSurfaces } from './landscape-surfaces.js?v=surface-refine-20261128-12';
-import { AgentInteract } from './agents/agent-interact.js';
+import { AgentInteract } from './agents/agent-interact.js?v=bubble3-20261204';
+import { createXiangjiangFerry } from './xiangjiang-ferry.js?v=bubble3-20261204';
+import { initCoordPicker } from './coord-picker.js?v=bubble3-20261204';
 
 // Captions describe the depicted scene, including sites represented by a regional POI.
 export const historyScenes = {
   ruijin: ['云石山古寺', '沿石阶上山，观察寺院怎样落在独立的山头上。'],
   yudu: ['于都河浮桥', '并列的木船托起桥板，两岸通过临时浮桥相连。'],
-  xiangjiang: ['湘江渡口', '木船停在桂北江岸。场景取材于湘江沿线渡口。'],
+  xiangjiang: ['湘江突围 · 界首渡口', '1934年11月末，红军在湘江两岸突破第四道封锁线。这里用渡口搭浮桥、转运伤员和百姓相助的瞬间，呈现“惨胜”背后的拥挤、焦急与信任。“三年不饮湘江水，十年不食湘江鱼”是桂北百姓对那场伤亡的沉痛记忆；人物与动作为艺术推演。'],
   liping: ['翘街上的院落', '沿石板街辨认封火墙、瓦屋和院落的进深。'],
   zunyi: ['遵义会议会址', '环绕主楼，可见两层砖木结构与连续回廊。'],
   chishui: ['土城河埠', '从石阶码头向上看，街屋沿赤水河岸展开。'],
@@ -154,6 +156,8 @@ export class HistoryView {
     this.serial=0;
     this.pointers=new Map();
     this.bindInput();
+    // ?pick=1 时开启坐标拾取（长按取世界坐标），正常演示不受影响
+    initCoordPicker(this);
     new ResizeObserver(()=>this.render()).observe(stage);
     this.reduced=matchMedia('(prefers-reduced-motion: reduce)');
     this.animate = time => {
@@ -209,6 +213,9 @@ export class HistoryView {
       this.schedule(); return true;
     }
     this.current?.dispose();this.current=null;
+    // 智能体会把新增人物直接挂到 scene（不是旧 model），切站前必须显式清理，
+    // 否则泸定桥上的红军/路人会残留在湘江等其他场景里。
+    this.agentInteract?.dispose();
     disposeModel(this.model);
     if (this.guideAsset) this.guideAsset.visible=false;
     this.model=null;
@@ -297,6 +304,12 @@ export class HistoryView {
       if(grove)model.add(grove);
       if (this.serial!==serial) { disposeModel(model); return false; }
       this.grove=grove;
+      // 灰盒挂在站点模型内，切站时随 model 一起 dispose，不会污染其他场景。
+      if(id==='xiangjiang'){
+        const ferry=createXiangjiangFerry();
+        ferry.userData.refreshShadows=()=>{this.shadowRegion='';this.render();};
+        model.add(ferry);
+      }
       this.model=model; this.id=id;
       // 与 terrain-view 的 ?terrainReview 同款：仅在带参数时暴露场景，便于量测贴片与地形的贴合误差。
       if(new URL(location.href).searchParams.has('modelReview'))window.__modelReview=this;
@@ -324,6 +337,7 @@ export class HistoryView {
         const [x,y,z,turn]=metadata.recorderAnchor;
         this.fieldShots.guide={x,y,z,distance:2.25,yaw:turn+.17,pitch:.16};
       }
+      if(id==='xiangjiang')this.fieldShots.ferry={x:6.5,y:1.15,z:2.4,distance:23,yaw:.40,pitch:.43};
       if (metadata.boatView) {
         const [x,y,z]=metadata.boatView;
         this.fieldShots.boat={x,y,z,distance:metadata.hullDimensions[0]*1.60,yaw:.56,pitch:.47};
@@ -340,10 +354,19 @@ export class HistoryView {
       this.scene.fog=null;
       this.reset();
       this.schedule();
-      // 街市人物智能体：在场景就绪后点亮可交互人物（失败不影响主流程）
-      if (id === 'luding') {
+      // 人物智能体：泸定街市 + 湘江渡口都在场景就绪后点亮（失败不影响主流程）
+      if (id === 'luding' || id === 'xiangjiang') {
         this.agentInteract ??= new AgentInteract(this);
-        this.agentInteract.load(id).catch(() => {});
+        // 湘江人物是异步替换灰盒的，必须等 wrapper 建好再挂点击，否则找不到 targetNode。
+        const ferry = id === 'xiangjiang'
+          ? model.getObjectByName('界首渡口浮桥灰盒') : null;
+        const ready = ferry?.userData.ready || Promise.resolve();
+        const expected = this.serial;
+        Promise.resolve(ready).then(() => {
+          if (this.serial === expected && this.id === id) {
+            this.agentInteract.load(id).catch(() => {});
+          }
+        }).catch(() => {});
       }
       return true;
     } catch (error) {
@@ -373,9 +396,10 @@ export class HistoryView {
     this.guides?.forEach(mesh=>mesh.visible=false);
     this.shadowRegion='';
     this.descent=null;
-    this.yaw=this.flyover ? -.37 : ({yudu:.60,luding:.60,hadapu:.69,wuqi:.21}[this.id] ?? .38);
-    this.pitch=this.flyover ? .82 : ({luding:.27,songpan:.84,lazikou:.75,jiajin:.68,wuqi:.47}[this.id] ?? .59);
+    this.yaw=this.flyover ? -.37 : ({yudu:.60,luding:.60,hadapu:.69,wuqi:.21,xiangjiang:.40}[this.id] ?? .38);
+    this.pitch=this.flyover ? .82 : ({luding:.27,songpan:.84,lazikou:.75,jiajin:.68,wuqi:.47,xiangjiang:.43}[this.id] ?? .59);
     this.zoom=1;
+    if(this.id==='xiangjiang'&&!this.flyover){this.panX=6.5;this.panZ=2.4;this.targetY=1.15;this.zoom=2.1;}
     this.render();
   }
 
@@ -614,6 +638,7 @@ this.schedule();
     this.camera.lookAt(aimX,aimY,aimZ);
     this.camera.updateMatrixWorld();
     this.grove?.userData.update(this.camera,w,h);
+    this.model?.getObjectByName('界首渡口浮桥灰盒')?.userData.update?.(this.clock.value);
     if(this.current&&!this.clay)this.current.update(this.renderer,this.scene,this.camera,w,h);
     const focus=this.walk&&this.detail&&!this.clay?(this.detail.focus||distance):0;
     this.film.draw(this.scene,this.camera,{span:this.walk?445:this.span,clay:this.clay,strength:this.clay?.35:1,focus,focusPoint:this.focusPoint});
